@@ -1,0 +1,55 @@
+import { readFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { inspectPublic, verify } from './verify.mjs';
+
+const root = new URL('./', import.meta.url);
+
+function compareLocalCommit(sha) {
+  // Never fetch objects, contact a remote or use a Git replacement object.
+  const git = (...args) => spawnSync('git', ['--no-replace-objects', ...args], {
+    cwd: root, encoding: 'utf8', timeout: 3000,
+    env: { ...process.env, GIT_ALLOW_PROTOCOL: '', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' }
+  });
+  const type = git('cat-file', '-t', sha);
+  if (type.status !== 0) return 'unavailable';
+  if (type.stdout.trim() !== 'commit') return 'not a commit';
+  const ancestor = git('merge-base', '--is-ancestor', sha, 'HEAD');
+  return ancestor.status === 0 ? 'commit in local HEAD history' : 'local commit, ancestry unconfirmed';
+}
+
+function status(report) {
+  const { horizonResult, state, window, rpcTx } = report;
+  if (horizonResult === 'mismatch' || rpcTx.status === 'FAILED' ||
+      rpcTx.ledgerMatches === false || state.current === 'different' || state.current === 'missing') return 1;
+  const consistent = rpcTx.status === 'SUCCESS' ||
+    (rpcTx.status === 'NOT_FOUND' && rpcTx.predatesLookup && window.position === 'before');
+  if (horizonResult !== 'match' || state.current !== 'same' ||
+      window.status !== 'healthy' || !consistent) return 3;
+  return 0;
+}
+
+async function main() {
+  const text = await readFile(new URL('proof.json', root), 'utf8').catch(err => {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  });
+  if (text === null) {
+    console.log(JSON.stringify({
+      orbitProof: 'Awaiting a Testnet write. No proof.json supplied.',
+      unrelatedPublicRecord: await inspectPublic()
+    }, null, 2));
+    return 2;
+  }
+  const report = await verify(text);
+  report.localGit = compareLocalCommit(report.proof.value);
+  report.publicRepository = 'Publication not checked';
+  console.log(JSON.stringify(report, null, 2));
+  return status(report);
+}
+
+try {
+  process.exitCode = await main();
+} catch {
+  console.error('Cannot read a valid proof.json. See the required format in README.md.');
+  process.exitCode = 1;
+}

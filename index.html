@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://horizon-testnet.stellar.org https://soroban-testnet.stellar.org; base-uri 'none'; form-action 'none'">
+  <title>OrbitProof · Stellar Testnet</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand"><i aria-hidden="true"></i>OrbitProof</div>
+      <span class="network">Stellar Testnet</span>
+      <span id="checked"></span>
+      <button id="refresh" disabled>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M17 9A7 7 0 1 0 16 14M17 3v6h-6"/>
+        </svg><span>Checking…</span>
+      </button>
+    </div>
+  </header>
+  <main class="wrap">
+    <noscript>Enable JavaScript or run <code>node check.mjs</code> from the source directory.</noscript>
+    <div id="notice" hidden></div>
+    <div aria-live="polite" aria-atomic="true">
+      <h1 id="headline">Checking Testnet…</h1>
+      <p id="summary">Reading the local receipt and public Stellar records.</p>
+    </div>
+
+    <section id="report" hidden>
+      <figure id="instrument" aria-label="Transaction ledger and RPC history bounds">
+        <figcaption>
+          <div>
+            <p class="mark"><i aria-hidden="true"></i><span id="ledger"></span></p>
+            <p id="included"></p>
+          </div>
+          <div class="relation">
+            <strong id="position"></strong>
+            <p id="span"></p>
+          </div>
+        </figcaption>
+        <div id="range">
+          <div class="rail" aria-hidden="true"><div class="ticks"></div><i id="pin"></i></div>
+          <div class="bounds">
+            <div><span>Oldest</span> <strong id="old"></strong><p id="oldDate"></p></div>
+            <div><span>Latest</span> <strong id="latest"></strong><p id="latestDate"></p></div>
+          </div>
+        </div>
+      </figure>
+      <div class="findings" id="findings" aria-label="Evidence by source"></div>
+      <div id="identifiers">
+        <h2>Record details</h2>
+        <dl id="values"></dl>
+        <p id="scope"></p>
+      </div>
+    </section>
+    <section class="repeat">
+      <div>
+        <h2>Run the same check</h2>
+        <p>From the project directory with Node.js 22 or later.</p>
+      </div>
+      <div class="command">
+        <code id="command">node check.mjs</code>
+        <button id="copy">Copy</button>
+      </div>
+    </section>
+    <footer>
+      <a href="./README.md">Read the method</a>
+      <a href="./verify.mjs">Verifier source</a>
+      <a id="download" hidden>Save observation (.json)</a>
+    </footer>
+  </main>
+</body>
+</html>
