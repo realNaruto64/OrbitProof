@@ -1,23 +1,24 @@
 # OrbitProof
 
-Will your Stellar Testnet contract instance still be readable without restoration when a reviewer opens it? Enter a public contract ID and a future time to estimate its remaining lifetime. Use the separate **Transaction history** check to see whether a past transaction is still visible to a specific RPC node. A transaction can leave RPC history while the contract stays live.
+Will a Stellar Testnet contract still be readable without restoration when a reviewer opens it? OrbitProof estimates whether the contract instance will stay live until your review date.
 
-Both checks are read only. No wallet, account, signing key or installation of dependencies is required.
+## Try the Testnet XLM contract
 
-## Try it locally
-
-From this directory with Node.js 22 or later, start the loopback server and open [OrbitProof](http://127.0.0.1:4173/). Stop it with Ctrl+C.
+Both public checks are read-only. No wallet, Stellar account, signing key or package installation is required. With Node.js 22 or later and an internet connection, run this command from the repository root.
 
 ```sh
 node serve.mjs
 ```
 
-### Check a contract
+Open [OrbitProof locally](http://127.0.0.1:4173/). The page automatically checks [Stellar’s native XLM contract on Testnet](https://developers.stellar.org/docs/learn/fundamentals/stellar-data-structures/assets#in-a-contract). Stop the server with Ctrl+C when you finish.
 
-1. **Contract lifetime** opens with Stellar’s [Testnet XLM contract](https://developers.stellar.org/docs/learn/fundamentals/stellar-data-structures/assets). Replace it with your own public C-address or choose [Hello World](https://developers.stellar.org/docs/build/guides/conventions/verify-deployed-contract) or the [Stellar CLI guide](https://developers.stellar.org/docs/tools/cli/stellar-cli) example. Each example triggers a fresh lookup.
+**Likely live at your target** means the yellow dot (your target time) falls before the striped band (estimated expiry). If the dot falls inside or beyond the band, the instance may need a lifetime extension. **Lifetime unconfirmed** means there is too little evidence to tell. Recheck near your target.
+
+### Check another contract or review time
+
+1. In **Contract lifetime**, paste your own public Testnet contract ID or choose [Hello World](https://developers.stellar.org/docs/build/guides/conventions/verify-deployed-contract) or the [Stellar CLI guide](https://developers.stellar.org/docs/tools/cli/stellar-cli) example. Each example triggers a fresh lookup.
 2. Set **Needed by (UTC)** to the last time you expect someone to access the instance. The initial suggestion is the submission deadline, **29 December 2026 at 20:00 UTC**. The review date may be later. After the deadline the page suggests a week from opening.
-3. Choose **Check contract**. The yellow dot marks your target. The striped band shows when the first ledger after the last live one could close, using ledger intervals 10% shorter and 10% longer than the observed average. This is a sensitivity check. Actual timing can fall outside the band.
-4. If the range overlaps your target or comes earlier, review extension options while the instance is live. If the RPC reports archival, look into restoration. If no entry comes back, the lifetime is unknown. Recheck near your target.
+3. Choose **Check contract**. The band shows when the first ledger after the last live one could close, using ledger intervals 10% shorter and 10% longer than the observed average. Actual timing can fall outside the band. If the RPC reports archival, look into restoration.
 
 A live instance alone cannot guarantee that an invocation will succeed. Code and other storage have their own lifetimes. [See the calculation, limitations and contract CLI exit codes](CONTRACT.md).
 
@@ -27,9 +28,11 @@ For a terminal check, use a future ISO timestamp with a UTC suffix or offset. Th
 node contract-check.mjs CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC 2026-12-29T20:00:00Z
 ```
 
+Read `status` and `advice` first. A result of `likely-live` means your target precedes the earliest estimated expiry. The last live ledger reported by Stellar is `instance.liveUntilLedgerSeq`.
+
 ### Check a transaction
 
-Open **Transaction history**, paste any public Testnet transaction hash and choose **Check transaction**. Or inspect the [third-party example](https://horizon-testnet.stellar.org/transactions/6089fa74fcf6f870f50cab292b6dd84fadb0a8503d23bb40b1f13f50de59d416).
+Transaction history is separate from contract lifetime. A transaction can leave an RPC node’s history while the contract stays live. Open **Transaction history**, paste any public Testnet transaction hash and choose **Check transaction**. Or inspect the [third-party example](https://horizon-testnet.stellar.org/transactions/6089fa74fcf6f870f50cab292b6dd84fadb0a8503d23bb40b1f13f50de59d416).
 
 ```sh
 node check.mjs --tx 6089fa74fcf6f870f50cab292b6dd84fadb0a8503d23bb40b1f13f50de59d416
@@ -48,6 +51,8 @@ The yellow dot now marks the transaction ledger against the RPC node’s retaine
 Serve `index.html`, `style.css`, `app.mjs`, `contract.mjs`, `verify.mjs`, `CONTRACT.md`, `TRANSACTION.md` and `README.md` together. Serve modules with a JavaScript MIME type. The optional `proof.json` must return 404 or 204 when absent. The loopback server limits access to these files.
 
 ## Optional OrbitProof receipt
+
+No OrbitProof receipt has been issued on Testnet. Issuing one requires a separate transaction using the [issuer](tools/issue/README.md). Neither public check runs the issuer.
 
 Choose **OrbitProof receipt** under **Transaction history**, or use the following command.
 
@@ -98,3 +103,7 @@ The verifier accepts no alternate endpoint. It checks the address shape locally 
 | 3 | Incomplete evidence, such as an unavailable source or an unexplained RPC miss. |
 
 See [the shared verifier](verify.mjs) and [the CLI](check.mjs) for the comparisons and raw field names.
+
+## License
+
+OrbitProof’s original code and documentation are available under the [MIT License](LICENSE). The optional issuer’s [third-party dependencies](tools/issue/package-lock.json), including `@stellar/stellar-sdk` (Apache-2.0), retain their own licenses.
