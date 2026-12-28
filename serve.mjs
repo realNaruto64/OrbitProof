@@ -6,6 +6,8 @@ import { parseProof } from './verify.mjs';
 const files = new Map([
   ['index.html', 'text/html'], ['style.css', 'text/css'],
   ['app.mjs', 'text/javascript'], ['verify.mjs', 'text/javascript'],
+  ['contract.mjs', 'text/javascript'], ['CONTRACT.md', 'text/plain'],
+  ['TRANSACTION.md', 'text/plain'],
   ['proof.json', 'application/json'], ['README.md', 'text/plain']
 ]);
 
