@@ -48,7 +48,7 @@ function field(key, value) {
   if (value != null) el('values').append(element('dt', key), element('dd', value));
 }
 
-function forecast({ estimate, timing, targetISO }) {
+function forecast({ estimate, label }, timing, targetISO) {
   el('range').hidden = !estimate;
   if (!estimate) return;
   const start = Math.min(Date.parse(timing.latestClose), Date.parse(targetISO));
@@ -62,58 +62,130 @@ function forecast({ estimate, timing, targetISO }) {
   put('start', start === Date.parse(timing.latestClose) ? 'Latest close' : 'Target');
   put('old', '');
   put('oldDate', date(start));
-  put('end', 'Estimated expiry');
+  put('end', label + ' expiry estimate');
   put('latest', '');
-  const early = date(estimate.earliestISO, false);
-  const late = date(estimate.latestISO, false);
+  const early = date(estimate.earliestISO, false).replaceAll(' ', '\u00a0');
+  const late = date(estimate.latestISO, false).replaceAll(' ', '\u00a0');
   const times = estimate.earliestISO.slice(11, 19) + ' – ' + estimate.latestISO.slice(11, 19);
   put('latestDate', (early === late ? early + ', ' + times : early + ' – ' + late) + ' UTC');
 }
 
-function showContract(report) {
-  const { contractId, targetISO, instance, timing, estimate } = report;
-  const example = exampleFor(contractId);
-  const instanceLabel = {
+function expiryOrder({ instance, code, reviewFirst }) {
+  if (code.kind === 'asset') return 'Built-in asset code has no separate expiry.';
+  if (reviewFirst === 'unknown') return '';
+  if (reviewFirst === 'both') return 'The instance and Wasm code share the same last live ledger.';
+  const gap = Math.abs(instance.liveUntilLedgerSeq - code.entry.liveUntilLedgerSeq);
+  const lead = count(gap) + (gap === 1 ? ' ledger' : ' ledgers');
+  return reviewFirst === 'code' ? 'Wasm code expires ' + lead + ' before the instance.'
+    : 'The instance expires ' + lead + ' before the Wasm code.';
+}
+
+function contractVerdict(report) {
+  const { instance, code, reviewFirst, reviewStatus, targetISO } = report;
+  const asset = code.kind === 'asset';
+  const label = { instance: 'Instance', code: 'Wasm', both: 'Shared' }[reviewFirst];
+  const result = (title, summary, estimate = null) => ({ title, summary, estimate, label });
+  const missing = report.status === 'unknown' ? 'Instance lifetime unconfirmed'
+    : code.status === 'unknown' ? 'Code lifetime unconfirmed' : '';
+
+  if (reviewStatus === 'expired') {
+    if (report.status === 'expired' && code.status === 'expired') {
+      // Two archival markers do not imply simultaneous expiry.
+      const archived = instance.status === 'archived' && code.entry.status === 'archived';
+      return result(archived ? 'Instance and Wasm code archived' : 'Both lifetimes have ended',
+        'Check restoration for both.' + (archived ? ' The RPC does not say which expired first.' : ''));
+    }
+    const name = report.status === 'expired' ? 'Instance' : 'Wasm code';
+    const entry = report.status === 'expired' ? instance : code.entry;
+    return result(name + (entry.status === 'archived' ? ' archived' : ' past its last live ledger'),
+      (missing ? missing + '. ' : '') + 'Check restoration options before relying on this contract.');
+  }
+  if (instance.status === 'not-found') {
+    return result('No instance returned', 'Confirm the Testnet ID and deployment. An empty result cannot prove archival.');
+  }
+
+  const order = expiryOrder(report);
+  if (reviewStatus === 'unknown') {
+    const known = report.status === 'unknown' ? code : report;
+    const retry = known.status === 'uncertain' ? known.advice : 'Recheck before relying on this contract.';
+    const both = report.status === 'unknown' && code.status === 'unknown';
+    return result(both ? 'Lifetimes unconfirmed' : missing, [order, retry].filter(Boolean).join(' '));
+  }
+  if (reviewStatus === 'at-risk' && missing) {
+    const risk = report.status === 'at-risk' ? report : code;
+    const name = risk === code ? 'Wasm code' : 'Instance';
+    const advice = risk.estimate ? 'Review extension options now.' : risk.advice;
+    return result(name + ' may expire by your target', [missing + '.', order, advice].filter(Boolean).join(' '));
+  }
+
+  const focus = reviewFirst === 'code' ? code : report;
+  const title = {
+    'likely-live': asset ? 'Likely live at your target' : 'Both likely live at your target',
+    'at-risk': !asset && report.status === 'at-risk' && code.status === 'at-risk'
+      ? 'Both may expire by your target' : label + ' may expire by your target',
+    uncertain: 'Target overlaps estimated expiry'
+  }[reviewStatus];
+  let next = reviewStatus === 'likely-live' ? 'Recheck near your target.' : 'Review lifetime extensions now.';
+  if (!focus.estimate) next = focus.advice;
+  if (asset && reviewStatus === 'likely-live') {
+    const days = Math.floor((Date.parse(focus.estimate.earliestISO) - Date.parse(targetISO)) / 86400000);
+    if (days >= 1) next = 'The early estimate is ' + count(days) + (days === 1 ? ' day' : ' days') + ' past your target.';
+  }
+  return result(title, order + ' ' + next, focus.estimate);
+}
+
+function entryFinding(name, entry) {
+  const label = {
     live: 'Live', 'last-ledger': 'Last live ledger', expired: 'Past last live ledger',
     archived: 'Archived', 'not-found': 'No entry returned', 'no-ttl': 'Lifetime unavailable',
     unavailable: 'Read unavailable'
-  }[instance.status];
-  const headline = {
-    'likely-live': 'Likely live at your target',
-    'at-risk': 'May expire by your target',
-    uncertain: 'Target overlaps estimated expiry',
-    expired: instance.status === 'archived' ? 'Instance reported archived' : 'Last live ledger has passed',
-    unknown: 'Lifetime unconfirmed'
-  }[report.status];
-  put('verdict', headline);
-  let summary = report.advice;
-  if (report.status === 'likely-live') {
-    const days = Math.floor((Date.parse(estimate.earliestISO) - Date.parse(targetISO)) / 86400000);
-    if (days >= 1) {
-      const gap = count(days) + (days === 1 ? ' full day' : ' full days');
-      summary = 'The early estimate is ' + gap + ' after your target. Recheck near that date.';
-    }
+  }[entry.status];
+  const until = entry.liveUntilLedgerSeq;
+  let evidence = entry.error ?? 'The RPC did not supply a lifetime.';
+  if (until > 0) evidence = 'Last live ledger ' + count(until) + ' (inclusive). '
+    + count(entry.remainingLedgers) + ' future live ledgers.';
+  if (until === 0) evidence = 'Archival marker returned (liveUntilLedgerSeq = 0).';
+  if (entry.status === 'not-found') evidence = 'The RPC found no match for this key.';
+  finding(name + ' now', label, evidence, { getLedgerEntries: methods + 'getLedgerEntries' });
+}
+
+function targetFinding(name, { estimate, status }) {
+  if (!estimate) return;
+  const outlook = { 'likely-live': 'Likely live', 'at-risk': 'May expire', uncertain: 'Uncertain' }[status];
+  finding(name + ' at target', outlook, 'Estimated expiry at the average pace is ' + date(estimate.expectedISO) + '.');
+}
+
+function entryDetails(name, entry, estimate) {
+  field(name + ' key (XDR)', entry.key);
+  field(name + ' read', date(entry.observed));
+  field(name + ' read ledger', entry.latestLedger);
+  field(name + ' last modified', entry.lastModifiedLedgerSeq);
+  field(name + ' liveUntilLedgerSeq', entry.liveUntilLedgerSeq);
+  if (estimate) {
+    field(name + ' early estimate', date(estimate.earliestISO));
+    field(name + ' mean estimate', date(estimate.expectedISO));
+    field(name + ' late estimate', date(estimate.latestISO));
   }
-  if (instance.status === 'archived') summary = 'Check restoration options before relying on this instance.';
-  put('summary', summary);
+}
+
+function showContract(report) {
+  const { contractId, targetISO, instance, timing, estimate, code } = report;
+  const example = exampleFor(contractId);
+  const verdict = contractVerdict(report);
+  put('verdict', verdict.title);
+  put('summary', verdict.summary);
   put('position', 'Your target');
   put('span', date(targetISO));
-  forecast(report);
+  forecast(verdict, timing, targetISO);
 
-  const until = instance.liveUntilLedgerSeq;
-  let evidence = instance.error ?? 'The RPC did not supply a usable lifetime.';
-  if (until > 0) evidence = 'Last live ledger ' + count(until) + ' (inclusive).';
-  if (until === 0) evidence = 'The RPC returned liveUntilLedgerSeq = 0. The original expiry time is unknown.';
-  if (instance.status === 'not-found') evidence = 'An empty response cannot establish whether this instance was archived.';
-  finding('Instance now', instanceLabel, evidence, { getLedgerEntries: methods + 'getLedgerEntries' });
-  if (instance.remainingLedgers != null) {
-    finding('Future live ledgers', count(instance.remainingLedgers),
-      'Measured at ledger ' + count(instance.latestLedger) + ' under the current lifetime.');
-  }
-  if (estimate) {
-    finding('At the average pace', date(estimate.expectedISO, false) + ' UTC',
-      'Estimated expiry at ' + timing.secondsPerLedger.toFixed(2) +
-      ' seconds per ledger. The band shows ±10%.', { getHealth: methods + 'getHealth' });
+  entryFinding('Instance', instance);
+  if (code.entry) entryFinding('Wasm code', code.entry);
+  else if (code.kind !== 'asset') finding('Code', 'Unconfirmed', code.advice);
+  targetFinding('Instance', report);
+  targetFinding('Wasm', code);
+  if (estimate || code.estimate) {
+    finding('Ledger timing', timing.secondsPerLedger.toFixed(2) + ' s per ledger',
+      'Estimates use intervals 10% shorter and longer than this average.', { getHealth: methods + 'getHealth' });
   } else if (timing.error) {
     finding('Ledger timing', 'Unavailable', timing.error, { getHealth: methods + 'getHealth' });
   }
@@ -121,27 +193,22 @@ function showContract(report) {
     finding('Example source', example.textContent, 'Stellar documents this ID. Each check reads Testnet again.',
       { 'View example': docs + references[examples.indexOf(example)] });
   }
-  put('scope', 'This check covers the contract instance only. Wasm code and other storage can expire separately. '
-    + 'A lifetime change, restoration or Testnet reset can change the result. Execution is untested.');
+  put('scope', 'Other storage and dependent contracts can expire separately. This check does not run the contract. '
+    + 'Extensions, restoration or a Testnet reset can change the result.');
   field('Contract ID', contractId);
   field('Target time', date(targetISO));
   field('RPC endpoint', report.sources.rpc);
-  field('Instance key (XDR)', instance.key);
-  field('Instance read', date(instance.observed));
-  field('Instance read ledger', instance.latestLedger);
-  field('Last modified ledger', instance.lastModifiedLedgerSeq);
-  field('liveUntilLedgerSeq', instance.liveUntilLedgerSeq);
+  entryDetails('Instance', instance, estimate);
+  field('Code type', { asset: 'Built-in asset', wasm: 'Wasm', unknown: 'Unknown' }[code.kind]);
+  field('Wasm hash', code.hash);
+  if (code.entry) entryDetails('Wasm', code.entry, code.estimate);
   field('getHealth read', date(timing.observed));
   if (timing.oldestLedger != null) {
     field('Timing sample start', count(timing.oldestLedger) + ' · ' + date(timing.oldestClose));
     field('Timing sample end', count(timing.latestLedger) + ' · ' + date(timing.latestClose));
   }
-  if (estimate) {
-    field('Shorter intervals', date(estimate.earliestISO));
-    field('Mean interval', date(estimate.expectedISO));
-    field('Longer intervals', date(estimate.latestISO));
-  }
-  put('command', 'node contract-check.mjs ' + contractId + ' ' + targetISO);
+  el('command').replaceChildren('node contract-check.mjs ', element('span', '--review'),
+    ' ' + contractId + ' ', element('span', targetISO));
 }
 
 const relation = {
@@ -306,6 +373,7 @@ function show(report) {
   el('values').replaceChildren();
   el('identifiers').open = false;
   const contract = mode === 'contract';
+  el('exitHint').hidden = !contract;
   if (contract) {
     showContract(report);
   } else {
@@ -341,7 +409,7 @@ async function check(useExample = false) {
   const run = request;
   el('refresh').disabled = true;
   el('refresh').querySelector('span').textContent = 'Checking…';
-  notice(mode === 'contract' ? 'Reading the contract instance and ledger close times…'
+  notice(mode === 'contract' ? 'Checking the instance, code and ledger close times…'
     : mode === 'receipt' ? 'Checking the OrbitProof receipt…' : 'Comparing Horizon and Testnet RPC…');
   try {
     let report;

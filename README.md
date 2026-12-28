@@ -1,34 +1,46 @@
 # OrbitProof
 
-Will a Stellar Testnet contract still be readable without restoration when a reviewer opens it? OrbitProof estimates whether the contract instance will stay live until your review date.
+**[Open OrbitProof on Stellar Testnet](https://realnaruto64.github.io/OrbitProof/)** · [Try Hello World](https://realnaruto64.github.io/OrbitProof/#contract=CAWCW3S6D3RRP43ED2QE64RZDKRJRXFZLWCGJXGIGWZA53MIYOT6CGNT) · [Check a public transaction](https://realnaruto64.github.io/OrbitProof/#tx=6089fa74fcf6f870f50cab292b6dd84fadb0a8503d23bb40b1f13f50de59d416)
+
+Will your contract need restoration before a reviewer opens it? Set the end of the review period as your target. OrbitProof checks the contract instance and, for Wasm contracts, the code it references. It shows which lifetime runs out first and whether you may need to extend it.
 
 ## Try the Testnet XLM contract
 
-Both public checks are read-only. No wallet, Stellar account, signing key or package installation is required. With Node.js 22 or later and an internet connection, run this command from the repository root.
+The page opens with a fresh lookup of [Stellar’s native XLM contract](https://developers.stellar.org/docs/learn/fundamentals/stellar-data-structures/assets#in-a-contract). Both checks are read-only. You need no wallet, Stellar account, signing key or installation.
+
+The **yellow dot** marks your target. The **striped band** shows the estimated expiry of the entry to review first. A dot before the band means the entry is likely to stay live through your target. If the dot falls inside or beyond it, review extension options now. Without a usable estimate, read the current entry status below the result.
+
+- **Testnet XLM** uses built-in asset code with no separate expiry. Only the instance needs a lifetime check.
+- **Wasm contracts** have separate instance and code entries. Compare their last live ledgers even if the estimated dates look identical. If the RPC reports both entries archived, check restoration for both. The archival markers do not reveal which expired first.
+- **Unconfirmed** means there is too little evidence. A missing instance leaves the code unidentified. An empty response alone does not establish archival.
+
+To run the same page locally, use Node.js 22 or later with an internet connection and run this command from the repository root.
 
 ```sh
 node serve.mjs
 ```
 
-Open [OrbitProof locally](http://127.0.0.1:4173/). The page automatically checks [Stellar’s native XLM contract on Testnet](https://developers.stellar.org/docs/learn/fundamentals/stellar-data-structures/assets#in-a-contract). Stop the server with Ctrl+C when you finish.
-
-**Likely live at your target** means the yellow dot (your target time) falls before the striped band (estimated expiry). If the dot falls inside or beyond the band, the instance may need a lifetime extension. **Lifetime unconfirmed** means there is too little evidence to tell. Recheck near your target.
+Open [OrbitProof locally](http://127.0.0.1:4173/). Stop the server with Ctrl+C when you finish.
 
 ### Check another contract or review time
 
 1. In **Contract lifetime**, paste your own public Testnet contract ID or choose [Hello World](https://developers.stellar.org/docs/build/guides/conventions/verify-deployed-contract) or the [Stellar CLI guide](https://developers.stellar.org/docs/tools/cli/stellar-cli) example. Each example triggers a fresh lookup.
-2. Set **Needed by (UTC)** to the last time you expect someone to access the instance. The initial suggestion is the submission deadline, **29 December 2026 at 20:00 UTC**. The review date may be later. After the deadline the page suggests a week from opening.
+2. Set **Needed through (UTC)** to the last time you expect someone to access the contract. The initial suggestion is the submission deadline, **29 December 2026 at 20:00 UTC**. The review date may be later. After the deadline the page suggests a week from opening.
 3. Choose **Check contract**. The band shows when the first ledger after the last live one could close, using ledger intervals 10% shorter and 10% longer than the observed average. Actual timing can fall outside the band. If the RPC reports archival, look into restoration.
 
-A live instance alone cannot guarantee that an invocation will succeed. Code and other storage have their own lifetimes. [See the calculation, limitations and contract CLI exit codes](CONTRACT.md).
+Recheck near your target. Other storage and dependencies can expire separately, and OrbitProof does not test execution. [See the calculation, limitations and contract CLI exit codes](CONTRACT.md).
 
 For a terminal check, use a future ISO timestamp with a UTC suffix or offset. This command uses the submission deadline. Once it passes, use the command shown under **Run the same check** with your new target.
 
 ```sh
-node contract-check.mjs CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC 2026-12-29T20:00:00Z
+node contract-check.mjs --review CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC 2026-12-29T20:00:00Z
 ```
 
-Read `status` and `advice` first. A result of `likely-live` means your target precedes the earliest estimated expiry. The last live ledger reported by Stellar is `instance.liveUntilLedgerSeq`.
+With **`--review`**, the CLI exit code follows the page’s `reviewStatus`. A known expiry or risk takes priority over missing evidence. Both the instance and any required Wasm code must look likely to stay live for exit code 0.
+
+The original two-argument command, `node contract-check.mjs CONTRACT_ID TARGET_ISO`, keeps the **instance-only** exit code. Both forms return the same fields. Compare `status`, `advice` and `estimate` for the instance with `code.status`, `code.advice` and `code.estimate`. Built-in assets report `code.status` as `not-required`.
+
+`reviewFirst` identifies the entry to check first (`instance`, `code`, `both` or `unknown`). Compare `instance.liveUntilLedgerSeq` with `code.entry.liveUntilLedgerSeq` when both entries are available. A positive value is the last live ledger, inclusive. Zero is an archival marker.
 
 ### Check a transaction
 
@@ -44,7 +56,7 @@ The yellow dot now marks the transaction ledger against the RPC node’s retaine
 
 - **Recheck** reads the network again. **Save JSON** downloads the unsigned observation with UTC timestamps and source URLs. Keep it with the source revision and any original receipt. Each endpoint has its own observation time.
 - **Copy check link** includes the contract ID and UTC target, the transaction hash, or a request for this site’s current OrbitProof receipt. The recipient gets a fresh lookup. For example, [reopen the XLM deadline check locally](http://127.0.0.1:4173/#contract=CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC&target=2026-12-29T20:00:00Z). A past target must be changed before rechecking. A loopback link requires the recipient to run a local server too.
-- The URL fragment (`#contract=…&target=…Z`, `#tx=…` or `#receipt`) stays out of HTTP requests to the static host. Anyone with the link can read its inputs. Stellar receives the public ledger key or transaction lookup. The target time stays in the browser.
+- The URL fragment (`#contract=…&target=…Z`, `#tx=…` or `#receipt`) stays out of HTTP requests to the static host. Anyone with the link can read its inputs. Stellar receives the public instance key and, for Wasm, the code key, or the transaction lookup. The target time stays in the browser.
 
 ### Static hosting
 

@@ -57,7 +57,7 @@ h1 {
   letter-spacing: -.04em;
   text-wrap: balance;
 }
-#intro { margin: 10px 0 24px; font-size: 18px; color: var(--muted); }
+#intro { margin: 10px 0 24px; font-size: 18px; color: var(--muted); text-wrap: pretty; }
 #lookup {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 270px 165px;
@@ -110,8 +110,8 @@ figure {
 }
 figcaption { align-items: start; gap: 24px; }
 h2 { font-size: 21px; letter-spacing: -.025em; line-height: 1.2; }
-#verdict { font-size: clamp(26px, 2.7vw, 36px); letter-spacing: -.03em; }
-#summary { margin-top: 6px; max-width: 76ch; text-wrap: pretty; }
+#verdict { font-size: clamp(26px, 2.7vw, 36px); letter-spacing: -.03em; text-wrap: balance; }
+#summary { margin-top: 6px; max-width: 82ch; text-wrap: pretty; }
 .relation { flex: none; text-align: right; padding-top: 4px; }
 .relation strong { font-size: 18px; color: var(--yellow); font-weight: 650; }
 figure:has(#range:not([hidden]) #pin:not([hidden])) .relation strong::before {
@@ -195,12 +195,15 @@ h3 { font: inherit; color: var(--muted); }
 #scope { margin-top: 20px; max-width: 95ch; }
 #identifiers, .repeat { padding: 20px 0; border-bottom: 1px solid var(--rule); }
 summary { font-weight: 600; }
-dl { display: grid; grid-template-columns: 20% 1fr; gap: 9px 0; margin-bottom: 0; }
+dl { display: grid; grid-template-columns: 24% minmax(0, 1fr); gap: 9px 16px; margin-bottom: 0; }
+dt { overflow-wrap: anywhere; }
 dd, code { font: 15px/1.5 var(--mono); overflow-wrap: anywhere; }
 .command { border: 1px solid var(--rule); background: white; border-radius: 10px; padding: 4px; gap: 16px; max-width: 66%; }
 .command code { padding: 4px 0 4px 12px; }
+.command code span { display: inline-block; max-width: 100%; }
 .command button { background: #e7efff; min-width: 84px; border-radius: 7px; min-height: 42px; }
 .repeat p { margin-top: 6px; }
+#exitHint { max-width: 39ch; }
 footer { flex-wrap: wrap; gap: 12px 24px; padding: 24px 0 48px; }
 
 @media (max-width: 1120px) {
@@ -250,6 +253,9 @@ footer { flex-wrap: wrap; gap: 12px 24px; padding: 24px 0 48px; }
   #span, .bounds p { font-size: 13px; }
   #range { margin-top: 20px; }
   .bounds { gap: 10px; font-size: 14px; }
+  .bounds > div { min-width: 40%; }
+  [data-position="forecast"] .bounds > :last-child { flex: 1; }
+  .bounds > :last-child p { margin-left: auto; }
   .bounds strong { display: block; font-size: 16px; }
   .bounds p { max-width: 120px; text-wrap: balance; }
   #pin { width: 12px; height: 12px; }
@@ -268,4 +274,6 @@ footer { flex-wrap: wrap; gap: 12px 24px; padding: 24px 0 48px; }
   [data-position="forecast"] #end::before { width: 12px; margin-right: 4px; }
   .examples { gap: 0 10px; }
   #findings > div { grid-template-columns: 1fr; }
+  .command { flex-direction: column; align-items: stretch; }
+  .command code { padding: 8px; }
 }

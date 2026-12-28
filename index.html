@@ -26,7 +26,7 @@
   <main class="wrap">
     <noscript>Enable JavaScript or use the <a href="./README.md">Node.js commands</a>.</noscript>
     <h1 id="headline">Will your contract stay live?</h1>
-    <p id="intro">Paste a Testnet ID to see if the instance may need restoration by your target time.</p>
+    <p id="intro">Choose a time to see if the contract instance or its Wasm code could expire before you need it.</p>
 
     <form id="lookup" autocomplete="off">
       <div id="contractFields">
@@ -41,8 +41,8 @@
         </div>
       </div>
       <div id="timeField">
-        <label>Needed by (UTC)
-          <input id="target" type="datetime-local" step="any" required>
+        <label>Needed through (UTC)
+          <input id="target" type="datetime-local" step="any" aria-describedby="targetHint" required>
         </label>
         <p id="targetHint"></p>
       </div>
@@ -99,6 +99,7 @@
         <div>
           <h2>Run the same check</h2>
           <p>Use Node.js 22+ in the project directory.</p>
+          <p id="exitHint" hidden>With <code>--review</code>, the exit code reflects the instance and any required Wasm code.</p>
         </div>
         <div class="command">
           <code id="command"></code>
