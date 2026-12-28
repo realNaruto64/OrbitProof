@@ -20,4 +20,20 @@ Replace the hash with any public Testnet transaction ID. In JavaScript, call `aw
 
 With `--tx`, exit **0** means Horizon recorded success and a healthy RPC either confirms it or returns a miss older than both RPC lower bounds. A later key change or removal leaves that historical success intact. Exit **1** indicates invalid input, a failed transaction or a conflicting hash or ledger. Exit **3** indicates incomplete evidence, including an unexplained RPC miss or an unavailable data comparison.
 
-Running `node check.mjs` without arguments keeps the [receipt workflow](README.md). Without a receipt, it returns **2** and includes the public example. All examples are live reads and may disappear after a Testnet reset.
+Running `node check.mjs` without arguments keeps the [receipt workflow](README.md). Without a receipt, it returns **2** and includes the public example. The examples above depend on live records that may disappear after a Testnet reset.
+
+## Check the OrbitProof signature offline
+
+If the transaction has left RPC history or Testnet has reset, run this from the source directory with Node.js 22 or later. It needs no network connection, login, wallet, Git history or package installation.
+
+```sh
+node check-offline.mjs
+```
+
+The [offline checker](check-offline.mjs) contains one public signed transaction envelope. On December 28, 2026, its bytes matched Horizon, Testnet RPC and the Stellar history archive at checkpoint 6,482,367.
+
+Exit **0** means the Testnet transaction hash matches [proof.json](proof.json), the account’s Ed25519 signature is valid and the signed fields match the receipt. A failed or incomplete check exits **1**.
+
+Look for `"signature": "valid"` and `"signedFieldsMatch": true`. The single `manage_data` operation asks Stellar to set `orbitproof.v1` to `d704e0a7efba01679358695fe2f41dfa49cd33ac`.
+
+The signature covers the instruction to write. The ledger number in the receipt is a separate claim. This check cannot prove ledger inclusion, transaction success, signing or execution time, authorship, copyright ownership or deployment.

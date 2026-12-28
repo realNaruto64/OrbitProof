@@ -79,6 +79,8 @@ Without a receipt, both public checks remain available and the CLI with no argum
 
 With a receipt, check `horizonResult`, `state.current`, `window.position` and `rpcTx.status` separately. A ledger taken from an unconfirmed receipt is labelled as claimed.
 
+[Check the signed OrbitProof transaction offline with `node check-offline.mjs`](TRANSACTION.md#check-the-orbitproof-signature-offline) even after a Testnet reset.
+
 ### Third-party transaction observed during development
 
 At **2026-12-28 04:19:37 UTC**, [Horizon](https://horizon-testnet.stellar.org/transactions/6089fa74fcf6f870f50cab292b6dd84fadb0a8503d23bb40b1f13f50de59d416/operations?limit=2) returned one successful third-party `manage_data` write at ledger **6,360,597**, closed on **2026-12-21 04:17:21 UTC**. The [account](https://horizon-testnet.stellar.org/accounts/GCIBCBN4OG75FM6JCD4UEMDOH4JVBZGY6S332ZIAHSQMBZFBZCNQK2YO) held a different value for that key. The official Testnet RPC reported ledgers **6,360,624 through 6,481,583** via `getHealth`, and `getTransaction` returned `NOT_FOUND`. The transaction was already 27 ledgers older than that window. The live check always queries the network again.
