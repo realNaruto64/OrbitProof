@@ -42,7 +42,7 @@ function instanceKey(id) {
   return btoa(String.fromCharCode(...key));
 }
 
-function futureTime(value) {
+function targetTime(value) {
   const iso = typeof value === 'string' ? value.trim() : '';
   const format = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
   const ms = format.test(iso) ? Date.parse(iso) : NaN;
@@ -51,7 +51,6 @@ function futureTime(value) {
   if (!Number.isFinite(ms) || new Date(day).toISOString().slice(0, 10) !== day) {
     throw new Error('Use an ISO date and time with Z or a numeric UTC offset.');
   }
-  if (ms <= Date.now()) throw new Error('Choose a time in the future.');
   return new Date(ms).toISOString();
 }
 
@@ -151,6 +150,10 @@ function readTiming({ result, observed = null, error = null }) {
 
 function assess(entry, timing, target, now, name) {
   const answer = (status, advice, estimate = null) => ({ status, advice, estimate });
+  // Use the time after the last read, even when the target was initially ahead.
+  if (target <= now) {
+    return answer('target-passed', 'Current ledger entries cannot establish past availability. Choose a future target for a forecast.');
+  }
   switch (entry.status) {
     case 'archived':
       return answer('expired', `The RPC reports an archived ${name}. Check restoration options before the review.`);
@@ -289,7 +292,7 @@ function reviewFirst(instance, code) {
 }
 
 function reviewStatus(instanceStatus, code) {
-  if (code.kind === 'asset') return instanceStatus;
+  if (instanceStatus === 'target-passed' || code.kind === 'asset') return instanceStatus;
   // A known expiry or risk remains actionable when the other read is missing.
   for (const status of ['expired', 'at-risk', 'unknown', 'uncertain']) {
     if (instanceStatus === status || code.status === status) return status;
@@ -300,7 +303,7 @@ function reviewStatus(instanceStatus, code) {
 export async function inspectContract(contractId, targetISO) {
   contractId = typeof contractId === 'string' ? contractId.trim() : '';
   const key = instanceKey(contractId);
-  targetISO = futureTime(targetISO);
+  targetISO = targetTime(targetISO);
   const [entries, health] = await Promise.all([
     rpc('getLedgerEntries', MAX_BYTES.instance, { keys: [key] }), rpc('getHealth', MAX_BYTES.health)
   ]);
@@ -309,7 +312,6 @@ export async function inspectContract(contractId, targetISO) {
   const code = await inspectCode(instance, entries);
   const now = Date.now();
   const target = Date.parse(targetISO);
-  if (target <= now) throw new Error('The target passed during the check. Choose a future time.');
   const assessment = assess(instance, timing, target, now, 'instance');
   if (code.entry) Object.assign(code, assess(code.entry, timing, target, now, 'Wasm entry'));
   return {

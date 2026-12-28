@@ -24,7 +24,7 @@
     </div>
   </header>
   <main class="wrap">
-    <noscript>Enable JavaScript or use the <a href="./README.md">Node.js commands</a>.</noscript>
+    <noscript>Enable JavaScript or use the <a href="https://github.com/realNaruto64/OrbitProof/blob/main/README.md">Node.js commands</a>.</noscript>
     <h1 id="headline">Will your contract stay live?</h1>
     <p id="intro">Choose a time to see if the contract instance or its Wasm code could expire before you need it.</p>
 
@@ -52,7 +52,7 @@
         </label>
         <div class="examples">
           <button type="button" id="publicTx">Third-party example</button>
-          <button type="button" id="receipt">OrbitProof receipt</button>
+          <button type="button" id="receipt" hidden>OrbitProof receipt</button>
         </div>
       </div>
       <button type="submit" id="refresh" disabled>
@@ -73,6 +73,7 @@
           <div class="relation">
             <strong id="position"></strong>
             <p id="span"></p>
+            <button type="button" id="nextWeek" hidden>Check next 7 days</button>
           </div>
         </figcaption>
         <div id="range">
@@ -99,7 +100,7 @@
         <div>
           <h2>Run the same check</h2>
           <p>Use Node.js 22+ in the project directory.</p>
-          <p id="exitHint" hidden>With <code>--review</code>, the exit code reflects the instance and any required Wasm code.</p>
+          <p id="exitHint" hidden></p>
         </div>
         <div class="command">
           <code id="command"></code>
@@ -108,9 +109,10 @@
       </section>
     </section>
     <footer>
-      <a id="method" href="./CONTRACT.md">How the estimate works</a>
-      <a id="source" href="./contract.mjs">Verifier source</a>
-      <a id="readme" href="./README.md">Project guide</a>
+      <a href="https://github.com/realNaruto64/OrbitProof">GitHub repository</a>
+      <a id="readme" href="https://github.com/realNaruto64/OrbitProof/blob/main/README.md">Project guide</a>
+      <a id="method" href="https://github.com/realNaruto64/OrbitProof/blob/main/CONTRACT.md">How the estimate works</a>
+      <a id="source" href="https://github.com/realNaruto64/OrbitProof/blob/main/contract.mjs">Verifier source</a>
     </footer>
   </main>
 </body>

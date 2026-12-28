@@ -4,12 +4,14 @@ Choose the time you need the deployment to stay live through. A submission deadl
 
 OrbitProof does not check other storage, dependencies or execution. A short lifetime may allow an extension or [restoration](https://developers.stellar.org/docs/build/guides/storage/choosing-the-right-storage). A [Testnet reset](https://developers.stellar.org/docs/networks) can remove the deployment entirely.
 
+The separate [OrbitProof receipt](README.md#orbitproof-receipt-for-revision-d704e0a) records source revision `d704e0a`. It provides no evidence of a contract deployment or its lifetime.
+
 ## Check a public contract
 
-Use a deployed Testnet contract ID and a future ISO timestamp with `Z` or a numeric offset such as `+09:00`. The report uses UTC. From the repository root with Node.js 22+ and PowerShell, try Stellar's [native XLM contract](https://developers.stellar.org/docs/learn/fundamentals/stellar-data-structures/assets).
+Use a deployed Testnet contract ID and a future ISO timestamp with `Z` or a numeric offset such as `+09:00` for a forecast. The report uses UTC. From the repository root with Node.js 22+ and PowerShell, try Stellar's [native XLM contract](https://developers.stellar.org/docs/learn/fundamentals/stellar-data-structures/assets) with a target seven days from now.
 
 ```powershell
-$target = Read-Host 'Target time (YYYY-MM-DDTHH:mm:ssZ)'
+$target = node -p 'new Date(Date.now() + 7 * 86400000).toISOString()'
 node contract-check.mjs --review CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC $target
 ```
 
@@ -35,7 +37,9 @@ Read **`reviewStatus`** for the target and **`reviewFirst`** for the entry to in
 
 With **`--review`**, the CLI exits according to `reviewStatus`. The original two-argument command, `node contract-check.mjs CONTRACT_ID TARGET_ISO`, exits according to the instance's `status`. Both print the same report structure. The top-level `status`, `advice` and `estimate` always describe the instance. Their counterparts under `code` describe the Wasm entry.
 
-For a built-in asset (`code.kind = asset`), `code.status` is `not-required` and `reviewStatus` takes the instance verdict. Otherwise, use the first applicable row below, starting with either entry. Only two positive assessments produce `likely-live`.
+**If the target has passed**, including during the reads, both CLI modes print the current observation and exit with code **1**. The original instant stays in `targetISO`. Both `status` and `reviewStatus` are `target-passed`, as is `code.status` for a returned code entry. Both estimates are null. Read `instance.status` and `code.entry.status` (when present) for current state. These readings cannot establish past availability. On the page, **Check next 7 days** starts a new forecast for the same ID.
+
+For future targets, a built-in asset (`code.kind = asset`) has `code.status` set to `not-required` and `reviewStatus` takes the instance verdict. Otherwise, use the first applicable row below, starting with either entry. Only two positive assessments produce `likely-live`.
 
 | Status | CLI exit | Next step |
 | --- | --- | --- |
@@ -45,7 +49,7 @@ For a built-in asset (`code.kind = asset`), `code.status` is `not-required` and 
 | `uncertain` | 3 | The target lies in an estimated expiry window. Consider a longer lifetime. |
 | `likely-live` | 0 | The target precedes the early estimate for every required entry. Check other required storage separately. |
 
-Invalid input or a target that passes during the reads rejects the module call and exits the CLI with code 1. A failed code read leaves the instance diagnosis available. `null` means the value is unavailable or inapplicable. The report is unsigned.
+Invalid input rejects the module call and exits the CLI with code 1 without a report. A failed code read leaves the instance diagnosis available. `null` means the value is unavailable or inapplicable. The report is unsigned.
 
 ## Verify the observation
 

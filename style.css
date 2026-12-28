@@ -114,6 +114,13 @@ h2 { font-size: 21px; letter-spacing: -.025em; line-height: 1.2; }
 #summary { margin-top: 6px; max-width: 82ch; text-wrap: pretty; }
 .relation { flex: none; text-align: right; padding-top: 4px; }
 .relation strong { font-size: 18px; color: var(--yellow); font-weight: 650; }
+#nextWeek {
+  margin-top: 12px;
+  padding: 10px 16px;
+  background: white;
+  border-radius: 8px;
+}
+#nextWeek:focus-visible { outline-color: var(--yellow); }
 figure:has(#range:not([hidden]) #pin:not([hidden])) .relation strong::before {
   content: "";
   display: inline-block;
@@ -191,7 +198,7 @@ figure:has(#range:not([hidden]) #pin:not([hidden])) .relation strong::before {
 }
 h3 { font: inherit; color: var(--muted); }
 #findings strong { font-weight: 650; font-size: 17px; }
-#findings a { margin-left: .35em; }
+#findings a { display: inline-block; margin-left: .35em; }
 #scope { margin-top: 20px; max-width: 95ch; }
 #identifiers, .repeat { padding: 20px 0; border-bottom: 1px solid var(--rule); }
 summary { font-weight: 600; }

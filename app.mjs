@@ -1,5 +1,5 @@
 import { inspectContract } from './contract.mjs';
-import { inspectPublic, inspectTransaction, verify } from './verify.mjs';
+import { inspectPublic, inspectTransaction, parseProof, REPOSITORY, verify } from './verify.mjs';
 
 const el = id => document.getElementById(id);
 const put = (id, value) => { el(id).textContent = value; };
@@ -9,9 +9,8 @@ const date = (value, withTime = true) => value ? new Date(value).toLocaleString(
   ...(withTime ? { hour: '2-digit', minute: '2-digit', second: '2-digit' } : {})
 }) + (withTime ? ' UTC' : '') : 'Time unavailable';
 
-const deadline = '2026-12-29T20:00:00Z';
-const initialTarget = Date.now() < Date.parse(deadline) ? deadline
-  : new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16) + 'Z';
+const weekAhead = () => new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16);
+let suggestedTarget = weekAhead();
 const contractIntro = el('intro').textContent;
 const examples = [...document.querySelectorAll('[data-id]')];
 const docs = 'https://developers.stellar.org/docs/';
@@ -21,6 +20,7 @@ const references = [
   'tools/cli/stellar-cli'
 ];
 const methods = docs + 'data/apis/rpc/api-reference/methods/';
+const methodDocs = name => ({ [name + ' docs']: methods + name });
 const exampleFor = id => examples.find(button => button.dataset.id === id);
 
 function element(tag, text) {
@@ -88,6 +88,15 @@ function contractVerdict(report) {
   const missing = report.status === 'unknown' ? 'Instance lifetime unconfirmed'
     : code.status === 'unknown' ? 'Code lifetime unconfirmed' : '';
 
+  if (reviewStatus === 'target-passed') {
+    const state = entry => ({
+      live: 'live', archived: 'archived', expired: 'past its last live ledger',
+      'last-ledger': 'at its last live ledger'
+    })[entry?.status] ?? 'unconfirmed';
+    const wasm = asset ? '' : ' The Wasm code is ' + state(code.entry) + '.';
+    return result('Current state only', 'The instance is ' + state(instance) + ' now.' + wasm
+      + ' Past availability is unknown.');
+  }
   if (reviewStatus === 'expired') {
     if (report.status === 'expired' && code.status === 'expired') {
       // Two archival markers do not imply simultaneous expiry.
@@ -143,10 +152,10 @@ function entryFinding(name, entry) {
   const until = entry.liveUntilLedgerSeq;
   let evidence = entry.error ?? 'The RPC did not supply a lifetime.';
   if (until > 0) evidence = 'Last live ledger ' + count(until) + ' (inclusive). '
-    + count(entry.remainingLedgers) + ' future live ledgers.';
+    + count(entry.remainingLedgers) + ' ledgers left.';
   if (until === 0) evidence = 'Archival marker returned (liveUntilLedgerSeq = 0).';
   if (entry.status === 'not-found') evidence = 'The RPC found no match for this key.';
-  finding(name + ' now', label, evidence, { getLedgerEntries: methods + 'getLedgerEntries' });
+  finding(name + ' now', label, evidence, methodDocs('getLedgerEntries'));
 }
 
 function targetFinding(name, { estimate, status }) {
@@ -174,8 +183,12 @@ function showContract(report) {
   const verdict = contractVerdict(report);
   put('verdict', verdict.title);
   put('summary', verdict.summary);
-  put('position', 'Your target');
+  const passed = report.reviewStatus === 'target-passed';
+  put('position', passed ? 'Target has passed' : 'Your target');
   put('span', date(targetISO));
+  el('nextWeek').hidden = !passed;
+  put('exitHint', passed ? 'This target has passed. The CLI returns current readings and exits with code 1.'
+    : 'With --review, the exit code reflects the instance and any required Wasm code.');
   forecast(verdict, timing, targetISO);
 
   entryFinding('Instance', instance);
@@ -185,9 +198,9 @@ function showContract(report) {
   targetFinding('Wasm', code);
   if (estimate || code.estimate) {
     finding('Ledger timing', timing.secondsPerLedger.toFixed(2) + ' s per ledger',
-      'Estimates use intervals 10% shorter and longer than this average.', { getHealth: methods + 'getHealth' });
+      'Estimates use intervals 10% shorter and longer than this average.', methodDocs('getHealth'));
   } else if (timing.error) {
-    finding('Ledger timing', 'Unavailable', timing.error, { getHealth: methods + 'getHealth' });
+    finding('Ledger timing', 'Unavailable', timing.error, methodDocs('getHealth'));
   }
   if (example) {
     finding('Example source', example.textContent, 'Stellar documents this ID. Each check reads Testnet again.',
@@ -196,7 +209,7 @@ function showContract(report) {
   put('scope', 'Other storage and dependent contracts can expire separately. This check does not run the contract. '
     + 'Extensions, restoration or a Testnet reset can change the result.');
   field('Contract ID', contractId);
-  field('Target time', date(targetISO));
+  field('Target time (UTC)', targetISO);
   field('RPC endpoint', report.sources.rpc);
   entryDetails('Instance', instance, estimate);
   field('Code type', { asset: 'Built-in asset', wasm: 'Wasm', unknown: 'Unknown' }[code.kind]);
@@ -242,12 +255,13 @@ function drawHistory({ tx, window: w }) {
 
 function showHistory(report) {
   const { proof, hash, sources, tx, op, state, window: w, rpcTx, horizonResult: result } = report;
+  el('nextWeek').hidden = true;
   const conflict = rpcTx.ledgerMatches === false || rpcTx.statusMatches === false;
   const history = relation[w.position ?? 'unknown'];
   const current = {
     same: 'The account still holds the same value.',
-    different: 'The account now holds a different value.',
-    missing: 'The key is absent from the account.'
+    different: 'The value differs now. A later write can change it without undoing the original transaction.',
+    missing: 'The key is absent now. A later operation can remove it.'
   }[state.current] ?? (state.applicable === false ? '' : 'Current account data is unconfirmed.');
   const title = {
     public: history, failed: 'Transaction failed', unknown: 'Transaction unconfirmed',
@@ -258,7 +272,7 @@ function showHistory(report) {
     public: 'Horizon records a successful transaction. ' + current,
     failed: 'Horizon records a failed transaction. ' + history + '.',
     unknown: 'Horizon could not confirm this transaction. Check the hash and try again.',
-    match: history + '. ' + current,
+    match: 'Commit ' + proof?.value.slice(0, 7) + '. ' + history + '. ' + current,
     mismatch: 'Review the Horizon evidence and the expected record below.'
   }[result];
   put('verdict', conflict ? 'Sources disagree' : title);
@@ -276,10 +290,14 @@ function showHistory(report) {
     public: op.applicable ? 'One successful manage_data write.'
       : count(tx.operationCount) + (tx.operationCount === 1 ? ' operation.' : ' operations.'),
     failed: 'Horizon marked the transaction unsuccessful.',
-    match: 'One manage_data write matches the account, key, commit and ledger.',
+    match: 'The account, key, commit and ledger match.',
     mismatch: proof ? 'Check ' + mismatches.join(', ') + '.' : 'The returned hash differs from the input.',
     unknown: (tx.error ?? op.error) + '. History could not be verified.'
   }[result];
+  if (proof) {
+    finding('OrbitProof receipt', 'Commit ' + proof.value.slice(0, 7), 'Compare the full commit ID with the receipt.',
+      { 'Receipt JSON': './proof.json', 'GitHub commit': REPOSITORY + '/commit/' + proof.value });
+  }
   finding(proof ? 'Horizon write' : 'Horizon', {
     match: 'Matches', public: 'Succeeded', failed: 'Failed', mismatch: 'Mismatch', unknown: 'Unconfirmed'
   }[result], description, { Transaction: sources.transaction, Operations: sources.operations });
@@ -291,13 +309,13 @@ function showHistory(report) {
     unknown: 'Transaction ledger unavailable.'
   }[w.position];
   finding('RPC history', w.error ? 'Unavailable' : count(w.retained) + ' ledgers',
-    w.error ?? offset, { getHealth: methods + 'getHealth' });
+    w.error ?? offset, methodDocs('getHealth'));
   const missing = rpcTx.predatesLookup && w.position === 'before'
     ? 'This ledger predates both RPC history windows. An earlier success can still appear in Horizon.'
     : 'No entry was returned. Check again before drawing conclusions about this transaction.';
   const rpcDetail = rpcTx.error ?? (rpcTx.status === 'NOT_FOUND'
     ? missing : 'RPC returned ledger ' + count(rpcTx.ledger) + '.');
-  finding('RPC lookup', rpcTx.status ?? 'Unavailable', rpcDetail, { getTransaction: methods + 'getTransaction' });
+  finding('RPC lookup', rpcTx.status ?? 'Unavailable', rpcDetail, methodDocs('getTransaction'));
   const comparison = { same: 'Same value', different: 'Different value', missing: 'Key absent' };
   finding('Account data now', state.applicable === false ? 'Not applicable' : comparison[state.current] ?? 'Unconfirmed',
     state.error ?? state.reason ?? (proof ? 'Compared with the commit in proof.json.'
@@ -321,7 +339,7 @@ function showHistory(report) {
   field('Original Base64', op.value);
   field('Current Base64', state.value);
   put('scope', proof
-    ? 'OrbitProof receipt. Compare the full commit ID with the repository. Publication and authorship are unverified.'
+    ? 'The receipt identifies a source revision. It cannot prove authorship, publication or which revision is deployed.'
     : 'Public transaction only. This lookup cannot verify an OrbitProof receipt or predict a contract lifetime.');
   put('command', 'node check.mjs' + (proof ? '' : ' --tx ' + hash));
 }
@@ -335,8 +353,8 @@ let receiptSelected = false;
 function updateInputs() {
   const target = el('target').value;
   const time = Date.parse(target + 'Z');
-  put('targetHint', time === Date.parse(deadline) ? 'Submission deadline'
-    : time === Date.parse(initialTarget) ? 'One week from page load' : 'When you need access');
+  put('targetHint', time <= Date.now() ? 'Choose a future time for a forecast'
+    : target === suggestedTarget ? 'One week from opening' : 'When you need access');
   for (const button of examples) {
     button.setAttribute('aria-pressed', button.dataset.id === el('contractId').value.trim());
   }
@@ -401,12 +419,27 @@ async function readReceipt() {
   });
   if (res.status === 204 || res.status === 404) return null;
   if (!res.ok) throw new Error('Could not read the OrbitProof receipt. Check proof.json and retry.');
-  return verify(await res.text());
+  return res.text();
+}
+
+// Discover the optional local file without looking up a second transaction.
+async function offerReceipt(run) {
+  el('receipt').hidden = true;
+  try {
+    const text = await readReceipt();
+    if (text === null || run !== request) return;
+    parseProof(text);
+    el('receipt').hidden = false;
+  } catch {
+    // A missing or invalid receipt must leave the public observation intact.
+    // Explicit #receipt links still report read and validation errors.
+  }
 }
 
 async function check(useExample = false) {
   reset();
   const run = request;
+  if (mode === 'history') offerReceipt(run);
   el('refresh').disabled = true;
   el('refresh').querySelector('span').textContent = 'Checking…';
   notice(mode === 'contract' ? 'Checking the instance, code and ledger close times…'
@@ -416,7 +449,10 @@ async function check(useExample = false) {
     if (mode === 'contract') {
       report = await inspectContract(el('contractId').value, el('target').value + 'Z');
     } else if (mode === 'receipt') {
-      report = await readReceipt();
+      const text = await readReceipt();
+      if (run !== request) return;
+      report = text === null ? null : await verify(text);
+      if (run === request) el('receipt').hidden = !report;
     } else if (useExample) {
       report = await inspectPublic();
       publicHash = report.hash;
@@ -428,7 +464,7 @@ async function check(useExample = false) {
     else {
       select('history');
       reset();
-      notice('No OrbitProof receipt is published here. You can still check any public transaction.');
+      notice('This site did not return a receipt. You can still check a public transaction.');
     }
   } catch (error) {
     if (run !== request) return;
@@ -447,12 +483,16 @@ function select(next) {
   el('historyMode').setAttribute('aria-pressed', !contract);
   el('contractFields').hidden = el('timeField').hidden = el('target').disabled = !contract;
   el('historyFields').hidden = contract;
-  put('headline', contract ? 'Will your contract stay live?' : 'Can you still find a transaction?');
-  put('intro', contract ? contractIntro
+  put('headline', contract ? 'Will your contract stay live?'
+    : receiptSelected ? 'Which revision was recorded?' : 'Can you still find a transaction?');
+  put('intro', contract ? contractIntro : receiptSelected
+    ? 'Compare the Git commit in the OrbitProof receipt with a Testnet write. This check cannot verify a deployment.'
     : 'Paste a Testnet hash to compare Horizon with the history this RPC node still keeps.');
-  put('method', contract ? 'How the estimate works' : 'How history is checked');
-  el('method').href = contract ? './CONTRACT.md' : './TRANSACTION.md';
-  el('source').href = contract ? './contract.mjs' : './verify.mjs';
+  put('method', contract ? 'How the estimate works' : receiptSelected ? 'How the receipt is checked' : 'How history is checked');
+  const files = REPOSITORY + '/blob/main/';
+  el('method').href = files + (contract ? 'CONTRACT.md'
+    : receiptSelected ? 'README.md#how-the-receipt-is-checked' : 'TRANSACTION.md');
+  el('source').href = files + (contract ? 'contract.mjs' : 'verify.mjs');
 }
 
 function openLink() {
@@ -466,12 +506,13 @@ function openLink() {
   } else {
     select('contract');
     el('contractId').value = fragment.get('contract') ?? examples[0].dataset.id;
-    const target = fragment.get('target') ?? initialTarget;
+    suggestedTarget = weekAhead();
+    const target = fragment.get('target') ?? suggestedTarget + 'Z';
     // datetime-local has no timezone. Only accept UTC in a shared link.
     el('target').value = target.endsWith('Z') ? target.slice(0, -1) : '';
     if (!el('target').value) {
       reset();
-      notice('Choose a future date and time in UTC. Shared targets must end in Z.', true);
+      notice('Choose a date and time in UTC. Shared targets must end in Z.', true);
       return;
     }
   }
@@ -479,6 +520,10 @@ function openLink() {
 }
 
 window.addEventListener('hashchange', openLink);
+el('nextWeek').onclick = () => {
+  // Open a fresh check and leave the original shared target in browser history.
+  location.hash = new URLSearchParams({ contract: el('contractId').value.trim() });
+};
 el('contractMode').onclick = () => { select('contract'); check(); };
 el('historyMode').onclick = () => {
   select(receiptSelected ? 'receipt' : 'history');
@@ -545,5 +590,5 @@ async function copy(button, text, fallback) {
 el('link').onclick = () => copy('link', shareURL, 'shareFallback');
 el('copy').onclick = () => copy('copy', el('command').textContent, 'command');
 el('contractId').value = examples[0].dataset.id;
-el('target').value = initialTarget.slice(0, -1);
+el('target').value = suggestedTarget;
 openLink();
