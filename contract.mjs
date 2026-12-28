@@ -55,7 +55,11 @@ function futureTime(value) {
   return new Date(ms).toISOString();
 }
 
-async function rpc(method, params) {
+// A single 64 KiB data entry or 128 KiB Wasm plus Base64 and the RPC envelope.
+// Count bytes from the decoded stream even when Content-Length is missing.
+const MAX_BYTES = { health: 4096, instance: 96 * 1024, code: 176 * 1024 };
+
+async function rpc(method, limit, params) {
   try {
     const response = await fetch(RPC, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -63,8 +67,25 @@ async function rpc(method, params) {
       cache: 'no-store', credentials: 'omit', redirect: 'error',
       referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(12000)
     });
-    if (!response.ok) return { error: 'HTTP ' + response.status };
-    const data = await response.json();
+    if (!response.ok || Number(response.headers.get('content-length')) > limit) {
+      await response.body?.cancel();
+      return { error: response.ok ? 'RPC response too large' : 'HTTP ' + response.status };
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    let size = 0, text = '';
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > limit) return { error: 'RPC response too large' };
+        text += decoder.decode(value, { stream: true });
+      }
+    } finally {
+      await reader.cancel();
+    }
+    const data = JSON.parse(text + decoder.decode());
     if (data?.jsonrpc !== '2.0' || data.id !== method || data.error || !data.result) {
       return { error: 'Unexpected RPC response' };
     }
@@ -74,7 +95,7 @@ async function rpc(method, params) {
   }
 }
 
-function readInstance(key, { result, observed = null, error = null }) {
+function readEntry(key, { result, observed = null, error = null }, name) {
   const out = {
     status: 'unavailable', key, observed, error, latestLedger: null,
     lastModifiedLedgerSeq: null, liveUntilLedgerSeq: null, remainingLedgers: null
@@ -88,12 +109,12 @@ function readInstance(key, { result, observed = null, error = null }) {
   if (entries.length === 0) return { ...out, status: 'not-found' };
   const [entry] = entries;
   if (entries.length !== 1 || entry?.key !== key) {
-    return { ...out, error: 'Unexpected instance key' };
+    return { ...out, error: 'Unexpected ' + name + ' key' };
   }
   const { liveUntilLedgerSeq: until, lastModifiedLedgerSeq: modified } = entry;
   if (isLedger(modified)) out.lastModifiedLedgerSeq = modified;
   if (until == null) return { ...out, status: 'no-ttl' };
-  if (until !== 0 && !isLedger(until)) return { ...out, error: 'Invalid instance TTL' };
+  if (until !== 0 && !isLedger(until)) return { ...out, error: 'Invalid ' + name + ' TTL' };
   out.liveUntilLedgerSeq = until;
   // A literal zero reports archival. A difference of zero is the last live ledger.
   if (until === 0) return { ...out, status: 'archived' };
@@ -128,29 +149,29 @@ function readTiming({ result, observed = null, error = null }) {
   };
 }
 
-function assess(instance, timing, target, now) {
+function assess(entry, timing, target, now, name) {
   const answer = (status, advice, estimate = null) => ({ status, advice, estimate });
-  switch (instance.status) {
+  switch (entry.status) {
     case 'archived':
-      return answer('expired', 'The RPC reports an archived instance. Check restoration options before the review.');
+      return answer('expired', `The RPC reports an archived ${name}. Check restoration options before the review.`);
     case 'expired':
-      return answer('expired', 'The last live ledger has passed. Check whether the instance can be restored.');
+      return answer('expired', `The last live ledger has passed. Check whether the ${name} can be restored.`);
     case 'last-ledger':
       return answer('at-risk', 'The last live ledger has just closed. No future ledger remains under this TTL. Check restoration options.');
     case 'not-found':
-      return answer('unknown', 'No instance was returned. Confirm the Testnet deployment and ID, then recheck.');
+      return answer('unknown', `No ${name} was returned. Confirm the Testnet deployment and ID, then recheck.`);
     case 'no-ttl':
-      return answer('unknown', 'The instance came back without a TTL. Recheck before relying on it.');
+      return answer('unknown', `The ${name} came back without a TTL. Recheck before relying on it.`);
     case 'unavailable':
-      return answer('unknown', 'The instance could not be verified. Retry the Testnet read.');
+      return answer('unknown', `The ${name} could not be verified. Retry the Testnet read.`);
   }
 
-  // Anchor at the close time of getHealth's own ledger. The instance read
+  // Anchor at the close time of getHealth's own ledger. Each entry read
   // can have a different tip. Avoid extrapolating across stale or split reads.
-  if (timing.error) return answer('unknown', 'Ledger timing is unavailable. Recheck before relying on the instance.');
+  if (timing.error) return answer('unknown', `Ledger timing is unavailable. Recheck before relying on the ${name}.`);
   const close = Date.parse(timing.latestClose);
-  const skew = Math.abs(timing.latestLedger - instance.latestLedger) * timing.secondsPerLedger;
-  const steps = instance.liveUntilLedgerSeq + 1 - timing.latestLedger;
+  const skew = Math.abs(timing.latestLedger - entry.latestLedger) * timing.secondsPerLedger;
+  const steps = entry.liveUntilLedgerSeq + 1 - timing.latestLedger;
   if (Math.abs(now - close) > 60000 || skew > 60 || steps <= 0) {
     return answer('unknown', 'The reads do not give a fresh timing estimate. Check your clock and retry.');
   }
@@ -165,12 +186,115 @@ function assess(instance, timing, target, now) {
     latestISO: late.toISOString()
   };
   if (target >= late) {
-    return answer('at-risk', 'The instance may expire by your target. Review its TTL extension options now.', estimate);
+    return answer('at-risk', `The ${name} may expire by your target. Review its TTL extension options now.`, estimate);
   }
   if (target >= early) {
-    return answer('uncertain', 'Your target falls within the estimated expiry window. Consider extending the instance lifetime before review.', estimate);
+    return answer('uncertain', `Your target falls within the estimated expiry window. Consider extending the ${name} lifetime before review.`, estimate);
   }
-  return answer('likely-live', 'The instance is likely to stay live through your target. Recheck close to the review.', estimate);
+  return answer('likely-live', `The ${name} is likely to stay live through your target. Recheck close to the review.`, estimate);
+}
+
+// getLedgerEntries returns LedgerEntryData. Only the fixed XDR header is
+// needed. Never interpret instance storage or compile the opaque Wasm bytes.
+function header(xdr) {
+  if (typeof xdr !== 'string' || xdr.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(xdr)) {
+    throw new Error('Invalid entry encoding');
+  }
+  const length = xdr.length / 4 * 3 - (xdr.endsWith('==') ? 2 : xdr.endsWith('=') ? 1 : 0);
+  if (length % 4) throw new Error('Unaligned entry XDR');
+  // 136 Base64 characters cover even the 100-byte header of a Wasm instance with storage.
+  const bytes = atob(xdr.slice(0, 136));
+  const view = new DataView(Uint8Array.from(bytes, c => c.charCodeAt(0)).buffer);
+  return { bytes, length, word: offset => view.getUint32(offset) };
+}
+
+function executable(key, xdr) {
+  const { bytes, length, word } = header(xdr);
+  // ContractDataEntry inserts ExtensionPoint before the address, key and
+  // durability from LedgerKey.contractData. Then SCV_CONTRACT_INSTANCE (19).
+  if (word(0) !== 6 || word(4) !== 0 || bytes.slice(8, 52) !== atob(key).slice(4) || word(52) !== 19) {
+    throw new Error('Unexpected instance XDR');
+  }
+  const type = word(56);
+  if (type !== 0 && type !== 1) return { kind: 'unknown' };
+  // The optional storage map follows the executable, including its Wasm hash.
+  const storage = type === 0 ? 92 : 60;
+  const present = word(storage);
+  if (present > 1 || (present === 0 && length !== storage + 4) ||
+      (present === 1 && word(storage + 4) * 8 > length - storage - 8)) {
+    throw new Error('Incomplete instance XDR');
+  }
+  if (type === 1) return { kind: 'asset' };
+  const raw = bytes.slice(60, 92);
+  return {
+    kind: 'wasm',
+    hash: Array.from(raw, c => c.charCodeAt(0).toString(16).padStart(2, '0')).join(''),
+    key: btoa('\x00\x00\x00\x07' + raw) // LedgerKey.contractCode = 7 + Hash
+  };
+}
+
+function matchesCode(key, xdr) {
+  const { bytes, length, word } = header(xdr);
+  if (word(0) !== 7) return false;
+  // ContractCodeEntry v1 adds two ExtensionPoints and ten cost counters.
+  const version = word(4);
+  if (version !== 0 && !(version === 1 && word(8) === 0 && word(12) === 0)) return false;
+  const start = version === 0 ? 8 : 56;
+  const size = word(start + 32);
+  return bytes.slice(start, start + 32) === atob(key).slice(4) &&
+    length === start + 36 + Math.ceil(size / 4) * 4;
+}
+
+async function inspectCode(instance, entries) {
+  const code = {
+    kind: 'unknown', status: 'unknown', hash: null, entry: null, estimate: null,
+    error: null, advice: 'Recheck the instance to identify its executable.'
+  };
+  if (instance.error || instance.status === 'not-found') {
+    return { ...code, error: instance.error ?? 'No instance returned' };
+  }
+  try {
+    const { kind, hash, key } = executable(instance.key, entries.result.entries[0].xdr);
+    if (kind === 'asset') {
+      return {
+        ...code, kind, status: 'not-required',
+        advice: 'Stellar runs this asset contract directly. No separate Wasm entry is required.'
+      };
+    }
+    if (kind !== 'wasm') {
+      return { ...code, error: 'Unsupported executable type', advice: 'Check the executable reference separately.' };
+    }
+    code.kind = kind;
+    code.hash = hash;
+    const response = await rpc('getLedgerEntries', MAX_BYTES.code, { keys: [key] });
+    const entry = readEntry(key, response, 'code');
+    if (!entry.error && entry.status !== 'not-found' && !matchesCode(key, response.result.entries[0].xdr)) {
+      throw new Error('Unexpected code XDR');
+    }
+    return { ...code, entry, error: entry.error };
+  } catch {
+    return code.kind === 'wasm'
+      ? { ...code, error: 'Invalid code entry', advice: 'Recheck the Wasm entry on Testnet.' }
+      : { ...code, error: 'Invalid contract instance XDR' };
+  }
+}
+
+function reviewFirst(instance, code) {
+  if (code.kind === 'asset') return 'instance';
+  const a = instance.liveUntilLedgerSeq, b = code.entry?.liveUntilLedgerSeq;
+  if (a == null || b == null) return 'unknown';
+  // Zero signals archival. It cannot tell us when either entry expired.
+  if (a === b || (a <= instance.latestLedger && b <= code.entry.latestLedger)) return 'both';
+  return a < b ? 'instance' : 'code';
+}
+
+function reviewStatus(instanceStatus, code) {
+  if (code.kind === 'asset') return instanceStatus;
+  // A known expiry or risk remains actionable when the other read is missing.
+  for (const status of ['expired', 'at-risk', 'unknown', 'uncertain']) {
+    if (instanceStatus === status || code.status === status) return status;
+  }
+  return instanceStatus === 'likely-live' && code.status === 'likely-live' ? 'likely-live' : 'unknown';
 }
 
 export async function inspectContract(contractId, targetISO) {
@@ -178,16 +302,20 @@ export async function inspectContract(contractId, targetISO) {
   const key = instanceKey(contractId);
   targetISO = futureTime(targetISO);
   const [entries, health] = await Promise.all([
-    rpc('getLedgerEntries', { keys: [key] }), rpc('getHealth')
+    rpc('getLedgerEntries', MAX_BYTES.instance, { keys: [key] }), rpc('getHealth', MAX_BYTES.health)
   ]);
-  const instance = readInstance(key, entries);
+  const instance = readEntry(key, entries, 'instance');
   const timing = readTiming(health);
+  const code = await inspectCode(instance, entries);
   const now = Date.now();
   const target = Date.parse(targetISO);
   if (target <= now) throw new Error('The target passed during the check. Choose a future time.');
+  const assessment = assess(instance, timing, target, now, 'instance');
+  if (code.entry) Object.assign(code, assess(code.entry, timing, target, now, 'Wasm entry'));
   return {
     network: 'testnet', contractId, targetISO, checkedAt: new Date(now).toISOString(),
-    ...assess(instance, timing, target, now), instance, timing, sources: { rpc: RPC },
-    limitations: 'Instance only. Wasm, other state and successful execution are unchecked. The range assumes ±10% around the measured mean. TTL changes, restoration or a Testnet reset can change the outcome.'
+    ...assessment, instance, timing, code, reviewFirst: reviewFirst(instance, code),
+    reviewStatus: reviewStatus(assessment.status, code), sources: { rpc: RPC },
+    limitations: 'Review covers the instance and its direct Wasm entry when applicable. Other state and execution are unchecked. The range assumes ±10% around the measured mean. TTL changes, restoration or a Testnet reset can change the outcome.'
   };
 }
